@@ -18,52 +18,54 @@ locals {
   )
 }
 
+# The rules are inline, so the group and its rules reach Azure in one request. A policy that
+# refuses a group without a given rule, such as a deny-any rule, then sees that rule on create.
+# Terraform owns the whole rule list: a rule added to the group outside this module is removed
+# on the next apply. Azure takes timeouts per group, not per rule, so a rule's `timeouts` is ignored.
 resource "azurerm_network_security_group" "this" {
   name                = var.name
   location            = var.location
   resource_group_name = var.resource_group_name
 
+  dynamic "security_rule" {
+    for_each = local.rules
+
+    content {
+      name        = security_rule.key
+      priority    = security_rule.value.priority
+      direction   = security_rule.value.direction
+      access      = security_rule.value.access
+      protocol    = security_rule.value.protocol
+      description = security_rule.value.description
+
+      # Rules take lists only. Azure accepts `*` and tags such as VirtualNetwork in the singular argument
+      # alone, and several entries in the plural one alone, so one entry goes to the first and more to the second.
+      # An unused singular argument is "" rather than null: Azure returns "", and null shows as a change
+      # on every rule whenever any rule changes.
+      source_port_range       = length(security_rule.value.source_port_ranges) == 1 ? one(security_rule.value.source_port_ranges) : ""
+      source_port_ranges      = length(security_rule.value.source_port_ranges) > 1 ? security_rule.value.source_port_ranges : null
+      destination_port_range  = length(security_rule.value.destination_port_ranges) == 1 ? one(security_rule.value.destination_port_ranges) : ""
+      destination_port_ranges = length(security_rule.value.destination_port_ranges) > 1 ? security_rule.value.destination_port_ranges : null
+
+      source_address_prefix        = length(security_rule.value.source_address_prefixes) == 1 ? one(security_rule.value.source_address_prefixes) : ""
+      source_address_prefixes      = length(security_rule.value.source_address_prefixes) > 1 ? security_rule.value.source_address_prefixes : null
+      destination_address_prefix   = length(security_rule.value.destination_address_prefixes) == 1 ? one(security_rule.value.destination_address_prefixes) : ""
+      destination_address_prefixes = length(security_rule.value.destination_address_prefixes) > 1 ? security_rule.value.destination_address_prefixes : null
+
+      source_application_security_group_ids      = security_rule.value.source_application_security_group_ids
+      destination_application_security_group_ids = security_rule.value.destination_application_security_group_ids
+    }
+  }
+
   tags = var.tags
 }
 
-# Standalone rules rather than inline `security_rule` blocks, which cannot coexist with these and
-# would rewrite the group's whole rule list on every change.
-resource "azurerm_network_security_rule" "this" {
-  for_each = local.rules
+# Up to v3.0.0 every rule was a separate azurerm_network_security_rule. Forget those without deleting
+# them: the inline rules above have the same names and settings, so the first plan after upgrading is empty.
+removed {
+  from = azurerm_network_security_rule.this
 
-  name                        = each.key
-  network_security_group_name = azurerm_network_security_group.this.name
-  resource_group_name         = azurerm_network_security_group.this.resource_group_name
-
-  priority    = each.value.priority
-  direction   = each.value.direction
-  access      = each.value.access
-  protocol    = each.value.protocol
-  description = each.value.description
-
-  # Rules take lists only. Azure accepts `*` and tags such as VirtualNetwork in the singular argument
-  # alone, and several entries in the plural one alone, so one entry goes to the first and more to the second.
-  source_port_range       = length(each.value.source_port_ranges) == 1 ? one(each.value.source_port_ranges) : null
-  source_port_ranges      = length(each.value.source_port_ranges) > 1 ? each.value.source_port_ranges : null
-  destination_port_range  = length(each.value.destination_port_ranges) == 1 ? one(each.value.destination_port_ranges) : null
-  destination_port_ranges = length(each.value.destination_port_ranges) > 1 ? each.value.destination_port_ranges : null
-
-  source_address_prefix        = length(each.value.source_address_prefixes) == 1 ? one(each.value.source_address_prefixes) : null
-  source_address_prefixes      = length(each.value.source_address_prefixes) > 1 ? each.value.source_address_prefixes : null
-  destination_address_prefix   = length(each.value.destination_address_prefixes) == 1 ? one(each.value.destination_address_prefixes) : null
-  destination_address_prefixes = length(each.value.destination_address_prefixes) > 1 ? each.value.destination_address_prefixes : null
-
-  source_application_security_group_ids      = each.value.source_application_security_group_ids
-  destination_application_security_group_ids = each.value.destination_application_security_group_ids
-
-  dynamic "timeouts" {
-    for_each = each.value.timeouts == null ? [] : [each.value.timeouts]
-
-    content {
-      create = timeouts.value.create
-      delete = timeouts.value.delete
-      read   = timeouts.value.read
-      update = timeouts.value.update
-    }
+  lifecycle {
+    destroy = false
   }
 }
