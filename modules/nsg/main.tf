@@ -18,15 +18,14 @@ locals {
   )
 }
 
-# The rules are inline, so the group and its rules reach Azure in one request. A policy that
-# refuses a group without a given rule, such as a deny-any rule, then sees that rule on create.
-# Terraform owns the whole rule list: a rule added to the group outside this module is removed
-# on the next apply. Azure takes timeouts per group, not per rule, so a rule's `timeouts` is ignored.
 resource "azurerm_network_security_group" "this" {
   name                = var.name
   location            = var.location
   resource_group_name = var.resource_group_name
 
+  # The rules are inline, so the group and its rules reach Azure in one request.
+  # This means that a rule added to the group outside this module is removed
+  # on the next apply.
   dynamic "security_rule" {
     for_each = local.rules
 
@@ -38,8 +37,6 @@ resource "azurerm_network_security_group" "this" {
       protocol    = security_rule.value.protocol
       description = security_rule.value.description
 
-      # Rules take lists only. Azure accepts `*` and tags such as VirtualNetwork in the singular argument
-      # alone, and several entries in the plural one alone, so one entry goes to the first and more to the second.
       # An unused singular argument is "" rather than null: Azure returns "", and null shows as a change
       # on every rule whenever any rule changes.
       source_port_range       = length(security_rule.value.source_port_ranges) == 1 ? one(security_rule.value.source_port_ranges) : ""
