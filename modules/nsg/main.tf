@@ -24,8 +24,6 @@ resource "azurerm_network_security_group" "this" {
   resource_group_name = var.resource_group_name
 
   # The rules are inline, so the group and its rules reach Azure in one request.
-  # This means that a rule added to the group outside this module is removed
-  # on the next apply.
   dynamic "security_rule" {
     for_each = local.rules
 
