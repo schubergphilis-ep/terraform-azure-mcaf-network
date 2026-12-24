@@ -2,6 +2,21 @@
 
 This document captures required refactoring on your part when upgrading to a module version that contains breaking changes.
 
+## Upgrading from v3.0.0 to inline security rules
+
+### Key Changes
+
+`./modules/nsg` writes its rules as inline `security_rule` blocks on `azurerm_network_security_group`, instead of one `azurerm_network_security_rule` per rule. The group and its rules then reach Azure in one request, so an Azure Policy that refuses a group without a given rule, such as a deny-any rule, sees that rule when the group is created.
+
+There is nothing to add. The module ships `removed` blocks with `destroy = false` for the old rule resources, and the inline rules have the same names and settings. The first plan after upgrading is `0 to add, 0 to change, 0 to destroy`, with a warning that the old rule resources are no longer managed. No rule is deleted or recreated in Azure.
+
+Two things behave differently:
+
+- Terraform owns the whole rule list of a group this module creates. A rule you add to such a group outside the module, with your own `azurerm_network_security_rule` or by hand, is removed on the next apply. Pass it through `security_rules` instead.
+- `timeouts` on a rule is ignored, because Azure takes timeouts per group and not per rule.
+
+Upgrading straight from `v2.x`: leave out the `moved` blocks for rules. The root module ships `removed` blocks for `azurerm_network_security_rule.default`, `.simple`, `.additional` and `.azbastion`, so only the subnet, group and association blocks from the v3.0.0 section below are needed.
+
 ## Upgrading to v3.0.0
 
 ### Key Changes v3.0.0

@@ -21,7 +21,7 @@ run "default_rules_are_added" {
   }
 
   assert {
-    condition     = length(azurerm_network_security_rule.this) == 4 && contains(keys(azurerm_network_security_rule.this), "Deny-Any-Any-Any-In")
+    condition     = length({ for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }) == 4 && contains(keys({ for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }), "Deny-Any-Any-Any-In")
     error_message = "the four built-in default rules should be created"
   }
 
@@ -55,7 +55,7 @@ run "no_default_rules_leaves_only_custom" {
   }
 
   assert {
-    condition     = keys(azurerm_network_security_rule.this) == ["allow-https"]
+    condition     = keys({ for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }) == ["allow-https"]
     error_message = "only the custom rule should exist, named by its key when it has no name"
   }
 }
@@ -83,7 +83,7 @@ run "a_custom_rule_replaces_a_default_with_the_same_key" {
   }
 
   assert {
-    condition     = length(azurerm_network_security_rule.this) == 4 && azurerm_network_security_rule.this["Deny-Any-Any-Any-In"].access == "Allow"
+    condition     = length({ for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }) == 4 && { for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }["Deny-Any-Any-Any-In"].access == "Allow"
     error_message = "the custom rule should take the default's place rather than sit beside it"
   }
 }
@@ -100,7 +100,7 @@ run "null_default_rules_keep_the_built_in_set" {
   }
 
   assert {
-    condition     = length(azurerm_network_security_rule.this) == 4
+    condition     = length({ for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }) == 4
     error_message = "null is how the root and the subnet module say 'no override', and must keep the built-in defaults"
   }
 }
@@ -128,7 +128,7 @@ run "passed_default_rules_replace_the_built_in_set" {
   }
 
   assert {
-    condition     = keys(azurerm_network_security_rule.this) == ["only"]
+    condition     = keys({ for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }) == ["only"]
     error_message = "a passed default_rules map replaces the built-in set"
   }
 }
@@ -146,12 +146,12 @@ run "bastion_adds_its_rules_and_limits_the_internet_source" {
   }
 
   assert {
-    condition     = length(azurerm_network_security_rule.this) == 15
+    condition     = length({ for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }) == 15
     error_message = "Bastion's eleven rules should sit beside the four defaults"
   }
 
   assert {
-    condition     = azurerm_network_security_rule.this["Allow-Https-in-from-Internet"].source_address_prefixes == toset(["203.0.113.0/24", "198.51.100.0/24"])
+    condition     = { for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }["Allow-Https-in-from-Internet"].source_address_prefixes == toset(["203.0.113.0/24", "198.51.100.0/24"])
     error_message = "the Internet rule should only allow the configured source prefixes"
   }
 }
@@ -169,7 +169,7 @@ run "bastion_internet_rule_defaults_to_the_whole_internet" {
   }
 
   assert {
-    condition     = azurerm_network_security_rule.this["Allow-Https-in-from-Internet"].source_address_prefix == "0.0.0.0/0"
+    condition     = { for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }["Allow-Https-in-from-Internet"].source_address_prefix == "0.0.0.0/0"
     error_message = "null should keep the built-in default source, which allows the whole Internet"
   }
 }
@@ -199,7 +199,7 @@ run "a_custom_rule_named_like_a_bastion_rule_is_left_as_written" {
   }
 
   assert {
-    condition     = azurerm_network_security_rule.this["Allow-Https-in-from-Internet"].source_address_prefix == "198.51.100.7" && azurerm_network_security_rule.this["Allow-Https-in-from-Internet"].source_address_prefixes == null
+    condition     = { for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }["Allow-Https-in-from-Internet"].source_address_prefix == "198.51.100.7" && { for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }["Allow-Https-in-from-Internet"].source_address_prefixes == null
     error_message = "the Bastion source limit must not be merged into a rule the caller wrote"
   }
 }
@@ -229,20 +229,20 @@ run "one_entry_goes_to_the_singular_argument_and_more_stay_a_list" {
 
   assert {
     condition = (
-      azurerm_network_security_rule.this["mixed"].source_port_range == "*"
-      && azurerm_network_security_rule.this["mixed"].source_port_ranges == null
-      && azurerm_network_security_rule.this["mixed"].source_address_prefix == "VirtualNetwork"
-      && azurerm_network_security_rule.this["mixed"].source_address_prefixes == null
+      { for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }["mixed"].source_port_range == "*"
+      && { for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }["mixed"].source_port_ranges == null
+      && { for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }["mixed"].source_address_prefix == "VirtualNetwork"
+      && { for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }["mixed"].source_address_prefixes == null
     )
     error_message = "a one-entry list must reach Azure as the singular argument, the only one that takes `*` and tags"
   }
 
   assert {
     condition = (
-      azurerm_network_security_rule.this["mixed"].destination_port_range == null
-      && azurerm_network_security_rule.this["mixed"].destination_port_ranges == toset(["80", "443"])
-      && azurerm_network_security_rule.this["mixed"].destination_address_prefix == null
-      && azurerm_network_security_rule.this["mixed"].destination_address_prefixes == toset(["10.0.0.0/8", "10.1.0.0/16"])
+      { for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }["mixed"].destination_port_range == ""
+      && { for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }["mixed"].destination_port_ranges == toset(["80", "443"])
+      && { for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }["mixed"].destination_address_prefix == ""
+      && { for rule in azurerm_network_security_group.this.security_rule : rule.name => rule }["mixed"].destination_address_prefixes == toset(["10.0.0.0/8", "10.1.0.0/16"])
     )
     error_message = "a list of several entries must reach Azure as the plural argument"
   }
