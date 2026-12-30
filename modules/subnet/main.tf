@@ -1,3 +1,13 @@
+locals {
+  # The created group's id only exists once its rules do, so the subnet never carries a group with
+  # just Azure's defaults: Azure rejects that on AzureBastionSubnet.
+  nsg_id = local.create_nsg ? module.nsg[0].id : (var.existing_network_security_group == null ? null : var.existing_network_security_group.id)
+
+  # Derived from the id, so it changes exactly when the subnet should get another group, and goes
+  # to null when it should have none, which detaches it. Rule changes do not touch the id.
+  nsg_version = local.nsg_id == null ? null : parseint(substr(sha1(lower(local.nsg_id)), 0, 7), 16) + 1
+}
+
 resource "azurerm_subnet" "this" {
   name                                          = var.name
   resource_group_name                           = var.resource_group_name
@@ -6,6 +16,12 @@ resource "azurerm_subnet" "this" {
   default_outbound_access_enabled               = var.default_outbound_access_enabled
   private_endpoint_network_policies             = var.name == "GatewaySubnet" ? "Disabled" : var.private_endpoint_network_policies
   private_link_service_network_policies_enabled = var.private_link_service_network_policies_enabled
+
+  # The group goes in the request that creates the subnet, so an Azure Policy that denies a subnet
+  # without one sees it. A separate association would come one request too late. The id is
+  # write-only, so the provider only sends it again when the version changes, see local.nsg_version.
+  network_security_group_id_wo         = local.nsg_id
+  network_security_group_id_wo_version = local.nsg_version
 
   dynamic "delegation" {
     for_each = var.delegate_to != null ? [var.delegate_to] : []
@@ -54,21 +70,6 @@ module "nsg" {
   azure_bastion_source_ip_prefixes = var.azure_bastion_source_ip_prefixes
 }
 
-locals {
-  # The created group's id only exists once its rules do, so attaching it never exposes a group
-  # carrying just Azure's defaults.
-  nsg_id = local.create_nsg ? module.nsg[0].id : (var.existing_network_security_group == null ? null : var.existing_network_security_group.id)
-}
-
-resource "azurerm_subnet_network_security_group_association" "this" {
-  # Whether there is a group is told by an object being set, and not by an id: the id of a group created
-  # in the same apply is unknown at plan time, and a count cannot depend on that.
-  count = local.create_nsg || var.existing_network_security_group != null ? 1 : 0
-
-  subnet_id                 = azurerm_subnet.this.id
-  network_security_group_id = local.nsg_id
-}
-
 resource "azurerm_subnet_route_table_association" "this" {
   count = var.route_table_id != null ? 1 : 0
 
@@ -85,3 +86,12 @@ resource "azurerm_subnet_route_table_association" "this" {
   }
 }
 
+# Before v4.0.0 the group was attached by this resource. Forget it without destroying it, as
+# destroying it would detach the group the subnet now carries itself.
+removed {
+  from = azurerm_subnet_network_security_group_association.this
+
+  lifecycle {
+    destroy = false
+  }
+}

@@ -206,6 +206,32 @@ run "no_shared_group_with_only_a_gateway_subnet" {
   }
 }
 
+run "the_bastion_subnet_is_created_with_its_group_attached" {
+  command = plan
+
+  override_resource {
+    target          = module.subnet["AzureBastionSubnet"].module.nsg[0].azurerm_network_security_group.this
+    override_during = plan
+    values = {
+      id = "/subscriptions/0000/resourceGroups/example-rsg/providers/Microsoft.Network/networkSecurityGroups/my-vnet-azurebastionsubnet-nsg"
+    }
+  }
+
+  variables {
+    subnets = {
+      "AzureBastionSubnet" = {
+        address_prefixes = ["100.0.4.0/26"]
+      }
+    }
+  }
+
+  # A policy that denies subnets without a group checks the create request, so the group has to be in it.
+  assert {
+    condition     = module.subnet["AzureBastionSubnet"].network_security_group_id == "/subscriptions/0000/resourceGroups/example-rsg/providers/Microsoft.Network/networkSecurityGroups/my-vnet-azurebastionsubnet-nsg"
+    error_message = "the Bastion subnet should be created with its own group, not get it from a later association"
+  }
+}
+
 run "no_nsg_association_is_honoured_on_the_bastion_subnet" {
   command = plan
 
