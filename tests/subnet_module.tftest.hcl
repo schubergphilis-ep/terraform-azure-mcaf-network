@@ -168,13 +168,21 @@ run "an_nsg_id_is_associated_and_nothing_is_created" {
   }
 
   assert {
-    condition     = length(azurerm_subnet_network_security_group_association.this) == 1
-    error_message = "the passed group should still be associated with the subnet"
+    condition     = azurerm_subnet.this.network_security_group_id_wo_version == parseint(substr(sha1(lower(var.existing_network_security_group.id)), 0, 7), 16) + 1
+    error_message = "the passed group should be attached when the subnet is created, with a version derived from its id"
   }
 }
 
 run "a_named_nsg_is_created_with_its_rules" {
   command = plan
+
+  override_resource {
+    target          = module.nsg[0].azurerm_network_security_group.this
+    override_during = plan
+    values = {
+      id = "/subscriptions/0000/resourceGroups/rg-platform-network/providers/Microsoft.Network/networkSecurityGroups/node-subnet-nsg"
+    }
+  }
 
   module {
     source = "./modules/subnet"
@@ -221,8 +229,8 @@ run "a_named_nsg_is_created_with_its_rules" {
   }
 
   assert {
-    condition     = length(azurerm_subnet_network_security_group_association.this) == 1
-    error_message = "a created group should be associated with the subnet"
+    condition     = azurerm_subnet.this.network_security_group_id_wo_version == parseint(substr(sha1(lower("/subscriptions/0000/resourceGroups/rg-platform-network/providers/Microsoft.Network/networkSecurityGroups/node-subnet-nsg")), 0, 7), 16) + 1
+    error_message = "a created group should be attached when the subnet is created, with a version derived from its id"
   }
 }
 
@@ -313,7 +321,7 @@ run "the_gateway_subnet_takes_no_network_security_group" {
   }
 
   assert {
-    condition     = length(azurerm_subnet_network_security_group_association.this) == 0 && length(module.nsg) == 0 && output.network_security_group_id == null
+    condition     = azurerm_subnet.this.network_security_group_id_wo_version == null && length(module.nsg) == 0 && output.network_security_group_id == null
     error_message = "GatewaySubnet is the one subnet with no group, created or associated"
   }
 }

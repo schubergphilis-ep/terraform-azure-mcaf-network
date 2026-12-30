@@ -2,6 +2,26 @@
 
 This document captures required refactoring on your part when upgrading to a module version that contains breaking changes.
 
+## Upgrading to v4.0.0
+
+### Key Changes v4.0.0
+
+A subnet's network security group is now attached in the request that creates the subnet, through `network_security_group_id_wo` on `azurerm_subnet`, and no longer by a separate `azurerm_subnet_network_security_group_association`. Azure Policy that denies a subnet without a group, such as a `Deny` on `Microsoft.Network/virtualNetworks/subnets/networkSecurityGroup.id`, saw the subnet before the association and rejected it. With the group in the create request, it passes. This applies to every subnet that gets a group, `AzureBastionSubnet` included. Subnets without one, `GatewaySubnet` and those with `no_nsg_association`, are unchanged.
+
+**Terraform `>= 1.11` is required**, for write-only arguments. The `azurerm` minimum stays v5.
+
+There is nothing to add to your configuration. The module ships a `removed` block that drops `module.subnet["<key>"].azurerm_subnet_network_security_group_association.this[0]` from state without destroying it, so the group stays attached. The first plan after the upgrade shows, per subnet with a group:
+
+- `azurerm_subnet_network_security_group_association.this[0] will no longer be managed by Terraform, but will not be destroyed`
+- `azurerm_subnet.this` updated in-place, adding `network_security_group_id_wo_version`. This sends the id of the group that is already attached, so nothing changes in Azure.
+
+Expect `0 to add` and `0 to destroy` from this change.
+
+### Other behaviour changes v4.0.0
+
+- **The group id is write-only, so drift on it is not detected.** The association used to notice, and undo, a group swapped on the subnet outside Terraform. Now Terraform only sends the id when the subnet should get a different group. The module derives `network_security_group_id_wo_version` from the id, so moving a subnet to another group, or to none, still updates it. Changing rules does not touch the subnet. The id Azure reports stays readable as `network_security_group_id` on `azurerm_subnet`.
+- **Do not attach a group to these subnets yourself.** An `azurerm_subnet_network_security_group_association` of your own on a subnet that now gets its group from this module fails to create, as the subnet already has one. On a subnet with `no_nsg_association`, the module leaves the group alone, as before.
+
 ## Upgrading to v3.0.0
 
 ### Key Changes v3.0.0
